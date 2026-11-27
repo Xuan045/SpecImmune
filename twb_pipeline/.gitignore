@@ -1,0 +1,6 @@
+# sample data and one-off files stay out of git
+config.local.sh
+samples.tsv
+*.tsv
+config.sh.old
+reorganize.sh
