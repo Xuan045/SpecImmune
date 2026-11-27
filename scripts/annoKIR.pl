@@ -52,17 +52,20 @@ open BOUT, ">$dir/KIR.blast.summary.txt";
 `mkdir -p $workdir`;
 
 foreach my $class (@genes) {
-    my $ref = "$db/KIR/$class/$class";
+    # make_db.py names KIR genes "KIR" + IPD name (e.g. KIRKIR2DL1) for db dirs, allele fasta and
+    # the tags refine_typing.py looks up; use that name when the db has it, else the plain name.
+    my $name = (-d "$db/KIR/KIR$class") ? "KIR$class" : $class;
+    my $ref = "$db/KIR/$name/$name";
     $cutoff = 800 if ($class =~ /KIR3DL3/);
-    
+
     for (my $i = 1; $i <= 2; $i++) {
-        my $fa = "$fadir/KIR.allele.$i.$class.fasta";
+        my $fa = "$fadir/KIR.allele.$i.$name.fasta";
         # print file path
               print "$fa\n";
         # if fa file not exist or empty, skip
         next if (!-e $fa || -z $fa);
 
-        my $tag = "$class\_$i";
+        my $tag = "$name\_$i";
         if ($class eq "KIR2DL5") {
             `blastn -query $fa -out $workdir/$tag.blast.out1 -db $ref -outfmt 7 -num_threads 4 -max_target_seqs 10000000`;
             # print command
