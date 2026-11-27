@@ -36,6 +36,9 @@
 - **驗證**：用 1 個測試樣本的既有輸出重跑 `annoKIR.pl`，`KIR.blast.summary.txt` 從 0 行變成 2552 行，
   tag 為 `KIRKIR2DL1_1` 等格式，與 `refine_typing.py` 一致。
 - **影響**：修正前跑出的 KIR 結果都要重跑。
+- **實際重跑驗證**（測試樣本，完整 pipeline）：`KIR.blast.summary.txt` 有 22 組基因×haplotype 的結果。
+  與修正前相比：1 個基因改判為不同 allele；數個基因由單一 allele 變成「分數並列最高」的一串候選
+  （多數候選前 5 碼相同，只差最後兩碼）；其餘不變。
 
 **已知但未修改**：`annoKIR.pl` 中 `$cutoff` 遇到 KIR3DL3 設為 800 後沒有重設，
 排在後面的 KIR3DP1、KIR3DS1、KIR2DL5A/B 也用 800 當 alignment 長度門檻。維持 upstream 行為，待確認。
@@ -75,6 +78,21 @@
   - `02_submit.sh`、`01_run_specimmune.sbatch`：CYP 資料庫為空時直接停止。
 - **結果**：`resources/db/CYP/CYP.full.fasta` 共 2000 條序列（DPYD 的 `rs…` 條目依 upstream 設計略過）。
 - **備註**：CYP1A2 有進資料庫，但不在 `gene_dist/CYP.gene.bed`，可能不會輸出分型。
+
+### 5. 組裝序列幾乎全是 N 的 haplotype 仍會輸出分型 → summary 加上支持度標記（`twb_pipeline/03_collect_results.py`）
+
+- **現象**：部分 gene×haplotype 沒有 BLAST 結果，但最終結果表仍有 allele。
+- **原因**：SpecImmune 組裝出的 haplotype 序列（`Sequences/<class>.allele.<hap>.<gene>.fasta`）幾乎全是 N，
+  表示該 haplotype 上幾乎沒有 reads 支持這個基因；`-perc_identity 95` 的 BLAST 找不到任何 hit，
+  SpecImmune 便沿用第一階段的猜測寫進結果。KIR 常見（基因有無與拷貝數變異，例如 3DL1/3DS1 同一位點），
+  HLA 主要出現在偽基因（HLA-N、S、V）。這是資料特性，不是程式錯誤，但結果表上看不出來。
+- **修正**：`03_collect_results.py` 對 HLA、KIR 每個 gene×haplotype 計算組裝序列的 N 比例：
+  - `NO_SUPPORT`：N ≥ 90%，或有分型卻沒有組裝序列 → wide 表該格改成 `NO_SUPPORT`
+  - `LOW_SUPPORT`：50% ≤ N < 90% → 保留分型，列入 flags
+  - long 表新增 `seq_len`、`n_frac`、`support` 欄位，原始分型保留；被標記者另列 `summary.<class>.flags.tsv`
+- **門檻依據**：測試樣本中 N 比例呈雙峰，多數 < 5%，另一群 ≥ 90%；KIR 有不少落在 20–50%（部分區段覆蓋不足，未標記）。
+  門檻可在腳本開頭 `NO_SUPPORT_N`、`LOW_SUPPORT_N` 調整。
+- **解讀**：`NO_SUPPORT` 的格子應視為「無證據」，不可當成分型結果使用。
 
 ### 不需處理的 log 訊息
 
