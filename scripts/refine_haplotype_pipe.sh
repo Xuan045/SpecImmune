@@ -406,14 +406,18 @@ else
 
             # make fasta for hap0
             if [ -f "$h0_path" ]; then
+                # TWB: if make_fa fails (e.g. a segment outside the SV-applied consensus), keep the
+                # consensus instead of replacing it with the empty asm.fa it leaves behind
+                rm -f $hap0_dir/hap0_asm.fa
                 python $scripts_dir/make_fa_from_path.py \
                     $h0_path \
                     $hap0_dir/hap0_seg.txt \
                     $hap0_dir/hap0_seg.fa \
                     $hap0_dir/hap0_asm.fa \
-                    0 
-                
-                if [ -f "$hap0_dir/hap0_asm.fa" ]; then
+                    0  \
+                    || { echo "Warning: make_fa_from_path failed for hap0, keeping consensus"; rm -f $hap0_dir/hap0_asm.fa; }
+
+                if [ -s "$hap0_dir/hap0_asm.fa" ]; then
                     mv -f $hap0_dir/hap0_asm.fa $gene_work_dir/$hla.1.raw.fa
                 fi
             fi
@@ -444,14 +448,18 @@ else
 
             # make fasta for hap1
             if [ -f "$h1_path" ]; then
+                # TWB: if make_fa fails (e.g. a segment outside the SV-applied consensus), keep the
+                # consensus instead of replacing it with the empty asm.fa it leaves behind
+                rm -f $hap1_dir/hap1_asm.fa
                 python $scripts_dir/make_fa_from_path.py \
                     $h1_path \
                     $hap1_dir/hap1_seg.txt \
                     $hap1_dir/hap1_seg.fa \
                     $hap1_dir/hap1_asm.fa \
-                    1 
-                
-                if [ -f "$hap1_dir/hap1_asm.fa" ]; then
+                    1  \
+                    || { echo "Warning: make_fa_from_path failed for hap1, keeping consensus"; rm -f $hap1_dir/hap1_asm.fa; }
+
+                if [ -s "$hap1_dir/hap1_asm.fa" ]; then
                     mv -f $hap1_dir/hap1_asm.fa $gene_work_dir/$hla.2.raw.fa
                 fi
             fi

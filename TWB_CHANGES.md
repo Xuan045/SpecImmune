@@ -106,7 +106,27 @@
 - **修正**：
   - `01_run_specimmune.sbatch`：跑完檢查最終結果檔，不存在就 `exit 1`，Slurm 會顯示 FAILED。
   - `03_collect_results.py`：status 改用與 01 相同的最終結果檔判斷。
-- **待處理**：這 3 個樣本的根本原因（phasing 片段為何截斷）尚未查明。
+- **根本原因**（upstream bug，`scripts/refine_haplotype_pipe.sh` + `parsesv2seg_speclong.py`）：
+  有 phased SV 的基因，pipeline 先用 SNV+SV 合併的 VCF 做 `bcftools consensus`（SV 已套用，序列長度改變），
+  `parsesv2seg_speclong.py` 卻用 **參考座標** 從這條 consensus 切片段，再由 graph 重新套一次 DEL。
+  這 3 個樣本的缺失很大（DRB1 3 kb；KIR2DL1 1.6 kb + 3.5 kb），最後一段落在 consensus 長度之外，切出空序列，
+  `make_fa_from_path.py` 開檔失敗；而它在失敗前已建好空的 `*_asm.fa`，pipeline 用 `[ -f ]` 判斷就把空檔
+  `mv` 蓋掉 `*.raw.fa`，之後全部步驟連鎖失敗。
+- **修正（只修當掉的部分）**：`refine_haplotype_pipe.sh` 在 `make_fa_from_path.py` 失敗時刪掉 `*_asm.fa`
+  並保留原本的 consensus，判斷改用 `[ -s ]`。這 3 個樣本已重跑。
+
+### 8. 已知未修：有 DEL 的 haplotype 組裝序列錯位（upstream bug，影響分型準確度）
+
+- 同第 6 項的座標錯位，在片段沒超出範圍時 **不會報錯**，只是切到錯的位置，組出錯位的 haplotype。
+- 檢查方式：把 `Genes_step2/<gene>_work/hap?/hap?_seg.fa` 每段與 individual reference 同座標比對（忽略 N），
+  一致率約 0.25（隨機）即為錯位，正常應接近 1。
+- 全量 200 樣本：325 個含 DEL 片段的 gene×haplotype 中，錯位比例依基因不同，
+  HLA-DRB1 26/26、HLA-DRB4 53/53、KIR2DL1 96/110、KIR2DP1 9/10、MICA/MICB 全部，HLA-DPA2 只有 3/94；
+  共 114 個樣本至少一個 haplotype 受影響。
+- 與 SR 比對：17 個配對樣本中 4 個 DRB1 有錯位，其中 3 個與 SR 不一致（DRB1 共 8 個不一致）。
+  KIR2DL1 錯位的 haplotype 3 位數大多仍與 SR 一致，影響主要在非編碼區或較高解析度。
+- 正確修法需要讓切片段用的序列與座標一致（例如用 `bcftools consensus -c` 產生 chain 轉換座標，
+  或切片段時改用沒有套用 DEL/INV/DUP 的 consensus），尚未實作，建議回報 upstream。
 
 ### 7. 與短讀長（SR）分型比對：`twb_pipeline/04_compare_sr.py`
 
