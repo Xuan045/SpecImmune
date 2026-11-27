@@ -115,35 +115,31 @@
 - **修正（只修當掉的部分）**：`refine_haplotype_pipe.sh` 在 `make_fa_from_path.py` 失敗時刪掉 `*_asm.fa`
   並保留原本的 consensus，判斷改用 `[ -s ]`。這 3 個樣本已重跑。
 
-### 8. 已知未修：有 DEL 的 haplotype 組裝序列錯位（upstream bug，影響分型準確度）
+### 8. 有 DEL 的 haplotype 組裝序列錯位（upstream bug，影響分型準確度）→ 已修正
 
-- 同第 6 項的座標錯位，在片段沒超出範圍時 **不會報錯**，只是切到錯的位置，組出錯位的 haplotype。
-- 檢查方式：把 `Genes_step2/<gene>_work/hap?/hap?_seg.fa` 每段與 individual reference 同座標比對（忽略 N），
-  一致率約 0.25（隨機）即為錯位，正常應接近 1。
-- 全量 200 樣本：325 個含 DEL 片段的 gene×haplotype 中，錯位比例依基因不同，
-  HLA-DRB1 26/26、HLA-DRB4 53/53、KIR2DL1 96/110、KIR2DP1 9/10、MICA/MICB 全部，HLA-DPA2 只有 3/94；
-  共 114 個樣本至少一個 haplotype 受影響。
-- 與 SR 比對：17 個配對樣本中 4 個 DRB1 有錯位，其中 3 個與 SR 不一致（DRB1 共 8 個不一致）。
-  KIR2DL1 錯位的 haplotype 3 位數大多仍與 SR 一致，影響主要在非編碼區或較高解析度。
-- 正確修法需要讓切片段用的序列與座標一致（例如用 `bcftools consensus -c` 產生 chain 轉換座標，
-  或切片段時改用沒有套用 DEL/INV/DUP 的 consensus），尚未實作，建議回報 upstream。
-
-### 7. 與短讀長（SR）分型比對：`twb_pipeline/04_compare_sr.py`
-
-- 比對 SpecImmune LR 結果與 SR（DRAGEN HLA、GENY KIR）結果，ID 對照表與 SR 結果路徑都由參數傳入：
-  `python3 04_compare_sr.py <id_map.csv> <sr_results_dir> <lr_summary_prefix> <out_dir> [raw]`
-- 規則：每個 sample×gene 用最佳一對一配對算一致數；LR 有多個並列候選時，任一候選相符即算相符；
-  SR HLA 只報一個 allele 時視為同型合子。HLA 依 1–4 field、KIR 依 3/5/7 位數比較。
-  預設不使用 `NO_SUPPORT` 的格子；加 `raw` 則納入。
-- **首次結果**（2026-11-27，可配對的 17 個樣本；細節只留在本機）：
-  - HLA 第一類 A/B/C：2-field 一致率約 94%；DQA1、DQB1、DPA1 為 100%，DPB1 約 94%。
-  - **HLA-DRB1 只有約 76%（2-field）**，不一致多數是 LR 給出很長且跨 allele group 的候選清單，
-    或罕見 allele，SR 則是常見 allele。DRB1 需要另外驗證。
-  - LR 偶爾給出罕見 allele（第二欄編號很大的 allele），而 SR 給的是常見 allele，這類 LR 結果要小心。
-  - KIR 基因有無：用 `NA` 判斷時與 SR 完全一致（17 個基因）；把 `NO_SUPPORT` 當成缺失則 KIR3DP1 只有 71% 一致。
-  - KIR allele（3 位數，蛋白層級）：多數基因 ≥ 93%；KIR3DL2 約 78%、KIR2DL5A 約 75–89%。
-  - 7 位數一致率普遍偏低（30–90%），兩種方法在非編碼區的解析度都有限，不建議使用。
-  - 樣本數少，以上僅供參考。
+- **現象**：同第 6 項的座標錯位，在片段沒超出範圍時 **不會報錯**，只是切到錯的位置，組出錯位的 haplotype，
+  最終 BLAST 分型就根據這條錯的序列。
+- **原因**（`scripts/refine_haplotype_pipe.sh`、`scripts/parsesv2seg_speclong.py`）：
+  1. 一般資料類型（非 traditional/2D/Direct/SIRV）用 SNV+SV 合併的 VCF 做 `bcftools consensus`，DEL/INV/DUP 已經套進 `*.raw.fa`。
+  2. `parsesv2seg_speclong.py` 卻用 **參考座標**（SV VCF 的位置）從這條 `*.raw.fa` 切片段，序列總長 `mhc_end` 也取自它。
+  3. `matching` 找出路徑後，`make_fa_from_path.py` 依路徑把片段接起來時又跳過一次 DEL → 同一個缺失處理兩次，
+     缺失之後的片段全部錯位，最後一段可能整段落在序列外（第 6 項的當掉）。
+- **修正**：
+  - `refine_haplotype_pipe.sh`：在一般資料類型的 consensus 之後，另外用「排除 graph 會處理的 SV（SVTYPE 不是 INS 的記錄）」
+    的 VCF（`<sample>.<gene>.snv_sv.nograph.vcf.gz`）做一條 consensus `<gene>.{1,2}.segsrc.fa`，並用 `bcftools consensus -c`
+    輸出參考→consensus 的座標對照 `<gene>.{1,2}.segsrc.chain`；`parsesv2seg_speclong.py` 改從這條序列切片段。
+    建不出來時印 warning 並沿用原本行為。traditional 等資料類型與 HLA-A/B/C（不走 graph）不受影響。
+  - `parsesv2seg_speclong.py`：新增 `--chain` 參數；有 chain 時，片段的起訖座標先依 chain 換算再切，序列總長改用參考長度。
+  - INS 仍套用在 consensus 裡（graph 不處理 INS），與 upstream 的設計一致。
+- **檢查方式**：把 `Genes_step2/<gene>_work/hap?/hap?_seg.fa` 每段的 **開頭 200 bp** 與 individual reference 同座標比對（忽略 N），
+  一致率約 0.25（隨機）即為錯位，正常應接近 1。（最初用整段逐位比對，片段內有 INS 時也會掉到 0.25，造成高估。）
+- **修正前的影響**（全量 200 樣本，開頭 200 bp 指標）：329 個含 DEL 片段的 gene×haplotype 中，
+  HLA-DRB1 26/27、HLA-DRB4 28/53、KIR2DL1 99/113、KIR2DP1 9/10、MICA/MICB 全部、HLA-DPA2 3/94 等；
+  共 107 個樣本、130 個 sample×class（HLA 58、KIR 72）受影響。實際只有 DEL 會觸發，所有片段檔都沒有 INV/DUP 片段。
+- **驗證**（1 個測試樣本）：DRB1、KIR2DL1 缺失之後的片段一致率從 0.21–0.32 回到 0.90–1.00；
+  KIR2DL1 其中一條 haplotype 的分型改變，修正後與 SR 一致；DRB1 有改變但仍與 SR 不一致，DRB1 可能還有其他問題，待查。
+- **重跑**：受影響的 130 個 sample×class 已用修正版重跑；修正前的結果移到 `<ROOT>/results/_pre_svfix_20261127/`
+  （清單在該資料夾的 `README.tsv`），不刪除。
 
 ### 不需處理的 log 訊息
 

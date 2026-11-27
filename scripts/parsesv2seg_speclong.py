@@ -145,12 +145,44 @@ def generate_sv_juncs_new2(all_segs):
         all_junc_strs.append(sv_junc)
     return all_junc_strs
 
+def read_chain(chain_file):
+    """TWB: bcftools consensus chain (t = reference, q = consensus) -> aligned blocks (t_start, q_start, size), t size"""
+    blocks, t, q, t_size = [], None, None, None
+    for line in open(chain_file):
+        x = line.split()
+        if not x:
+            continue
+        if x[0] == "chain":
+            t_size, t, q = int(x[3]), int(x[5]), int(x[10])
+            continue
+        size = int(x[0])
+        blocks.append((t, q, size))
+        t += size
+        q += size
+        if len(x) == 3:
+            t += int(x[1])
+            q += int(x[2])
+    return blocks, t_size
+
+def lift_pos(pos):
+    """TWB: reference coordinate -> consensus coordinate (a position inside a gap maps to the gap's end)"""
+    if not chain_blocks:
+        return pos
+    for t, q, size in chain_blocks:
+        if pos < t:
+            return q
+        if pos <= t + size:
+            return q + (pos - t)
+    t, q, size = chain_blocks[-1]
+    return q + size
+
 def generate_seg_fasta(segs_list):
     out_fa=open(args.prefix+"_seg.fa", 'w')
     ref_fasta = pysam.FastaFile(args.ref_fasta)
     for seg in segs_list:
         chrom, start, end, svtype, length = seg
-        seq = ref_fasta.fetch(chrom, start, end)
+        # TWB: segments are in reference coordinates; with --chain, fetch the matching consensus interval
+        seq = ref_fasta.fetch(chrom, lift_pos(start), lift_pos(end))
         region="{}:{}-{}".format(chrom, start, end)
         out_fa.write(">{}\n{}\n".format(region, seq))
 
@@ -259,6 +291,8 @@ if __name__ == '__main__':
     parser.add_argument('-ob', '--ori_bam', required=False, help='Output bed1 file')
     parser.add_argument('-h0b', '--hap0_bam', required=False, help='Output bed1 file')
     parser.add_argument('-h1b', '--hap1_bam', required=False, help='Output bed1 file')
+    # TWB: chain from `bcftools consensus -c` mapping reference -> ref_fasta coordinates
+    parser.add_argument('--chain', required=False, help='reference->consensus chain for --ref_fasta')
     parser.set_defaults(float=False)
     args = parser.parse_args()
 
@@ -271,6 +305,10 @@ if __name__ == '__main__':
     chrom_name=ref_fasta.references[0]
     # TypeError: get_reference_length() takes exactly 1 positional argument (0 given)
     mhc_end = ref_fasta.get_reference_length(chrom_name)
+    # TWB: SV positions are reference coordinates, so the last segment must end at the reference length
+    chain_blocks = []
+    if args.chain:
+        chain_blocks, mhc_end = read_chain(args.chain)
 
     dp=bam_average_depth(args.ori_bam)
 

@@ -312,6 +312,10 @@ tabix -f $sorted_snv_sv_merged
 # Consensus Sequence Generation
 # ==============================================================================
 
+# TWB: sequence the SV-graph segments are cut from (default: the consensus, as upstream)
+seg_src1=$gene_work_dir/$hla.1.raw.fa; seg_src2=$gene_work_dir/$hla.2.raw.fa
+seg_chain1=""; seg_chain2=""
+
 if [[ "$data_type" =~ ^(traditional|2D|Direct|SIRV)$ ]]; then
     echo "Processing Traditional/2D/Direct/SIRV data..."
     
@@ -349,6 +353,29 @@ else
         sorted_snv_sv_merged=$gene_work_dir/$sample.$hla.snv_sv.merged.sorted.vcf.gz
     fi
 
+    # TWB fix (TWB_CHANGES.md #8): the consensus above already applies DEL/INV/DUP, but parsesv2seg cuts
+    # segments at reference coordinates and the graph applies those SVs again -> shifted/empty segments.
+    # Cut segments from a consensus WITHOUT the SVs the graph models (everything but INS), and lift the
+    # reference coordinates onto it with the bcftools chain.
+    graph_free_vcf=$gene_work_dir/$sample.$hla.snv_sv.nograph.vcf.gz
+    if bcftools view -h $sorted_snv_sv_merged | grep -q '^##INFO=<ID=SVTYPE,'; then
+        bcftools view -e 'INFO/SVTYPE!="INS" && INFO/SVTYPE!="."' $sorted_snv_sv_merged -Oz -o $graph_free_vcf
+    else
+        cp $sorted_snv_sv_merged $graph_free_vcf
+    fi
+    tabix -f $graph_free_vcf
+    ok=1
+    for h in 1 2; do
+        samtools faidx $hla_ref $interval | bcftools consensus -H $h --mask $mask_bed \
+            -c $gene_work_dir/$hla.$h.segsrc.chain $graph_free_vcf > $gene_work_dir/$hla.$h.segsrc.fa || ok=0
+    done
+    if [ $ok -eq 1 ] && [ -s $gene_work_dir/$hla.1.segsrc.chain ] && [ -s $gene_work_dir/$hla.2.segsrc.chain ]; then
+        seg_src1=$gene_work_dir/$hla.1.segsrc.fa; seg_chain1="--chain $gene_work_dir/$hla.1.segsrc.chain"
+        seg_src2=$gene_work_dir/$hla.2.segsrc.fa; seg_chain2="--chain $gene_work_dir/$hla.2.segsrc.chain"
+    else
+        echo "Warning: graph-free consensus failed for $hla, cutting segments from the consensus (upstream behaviour)"
+    fi
+
     # ==============================================================================
     # Matching Step (Graph Assembly)
     # ==============================================================================
@@ -364,7 +391,7 @@ else
         -ob $fixed_bam \
         -h0b $h0_bam \
         -h1b $h1_bam \
-        -r $gene_work_dir/$hla.1.raw.fa || echo "Warning: parsesv2seg failed for hap0"
+        -r $seg_src1 $seg_chain1 || echo "Warning: parsesv2seg failed for hap0"
 
     # --- Hap1 ---
     hap1_dir=$gene_work_dir/hap1
@@ -377,7 +404,7 @@ else
         -ob $fixed_bam \
         -h0b $h0_bam \
         -h1b $h1_bam \
-        -r $gene_work_dir/$hla.2.raw.fa || echo "Warning: parsesv2seg failed for hap1"
+        -r $seg_src2 $seg_chain2 || echo "Warning: parsesv2seg failed for hap1"
 
     echo "Matching for $sample !"
     
