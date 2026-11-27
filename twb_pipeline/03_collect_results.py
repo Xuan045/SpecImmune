@@ -90,9 +90,14 @@ if cyp:
     print(f"CYP: {len(cyp)} samples -> {prefix}.CYP.tsv")
 
 # completion status per sample x class
+# final outputs (same DONE files as 01_run_specimmune.sbatch); SpecImmune can exit 0 without them
+DONE = {"HLA": "HLA.final.type.result.formatted.txt", "KIR": "KIR.final.type.result.formatted.txt",
+        "CYP": "CYP.merge.type.result.txt", "IG_TR": "IG_TR_typing_result.txt"}
 for d in sorted(glob.glob(f"{res}/*/*/")):
     gc, s = d.rstrip("/").split("/")[-2:]
-    hit = glob.glob(f"{d}/{s}.*result*.txt")
+    if gc not in DONE:
+        continue
+    hit = glob.glob(f"{d}/{s}.{DONE[gc]}")
     status.append([s, gc, "done" if hit else "MISSING"])
 with open(f"{prefix}.status.tsv", "w") as o:
     o.write("sample\tclass\tstatus\n")

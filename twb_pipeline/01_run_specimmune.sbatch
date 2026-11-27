@@ -59,4 +59,6 @@ python3 "${SPECIMMUNE}/scripts/main.py" \
     -r "${FQ}" -n "${SAMPLE}" -o "${OUTDIR}/${GENE}" \
     -i "${GENE}" -y "${READ_TYPE}" -j "${THREADS}" \
     --db "${DB}" ${REF_ARG} ${EXTRA_ARGS}
+# main.py exits 0 even when a sub-step fails -> fail the task if the final result is missing
+if [ ! -s "${DONE}" ]; then echo "ERROR: ${DONE} not produced; see .err" >&2; exit 1; fi
 echo "[$(date)] done"

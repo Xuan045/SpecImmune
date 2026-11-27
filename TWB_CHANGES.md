@@ -93,6 +93,37 @@
 - **門檻依據**：測試樣本中 N 比例呈雙峰，多數 < 5%，另一群 ≥ 90%；KIR 有不少落在 20–50%（部分區段覆蓋不足，未標記）。
   門檻可在腳本開頭 `NO_SUPPORT_N`、`LOW_SUPPORT_N` 調整。
 - **解讀**：`NO_SUPPORT` 的格子應視為「無證據」，不可當成分型結果使用。
+  **注意：`NO_SUPPORT` 不等於基因缺失。** 與 SR 比對（第 7 項）發現，SR 判定缺失的基因在 LR 是 `NA`；
+  `NO_SUPPORT` 的格子在 SR 幾乎都判定存在，只是 LR 組裝失敗（KIR3DP1 最常見），第一階段的猜測有時仍正確。
+  判斷基因有無請看 `NA`，不要看 `NO_SUPPORT`。
+
+### 6. SpecImmune 中途失敗但 job 顯示 COMPLETED（`twb_pipeline/`）
+
+- **現象**：全量 200 樣本跑完，Slurm 全部 COMPLETED，但有 1 個 HLA、2 個 KIR 樣本沒有 `*.final.type.result.formatted.txt`。
+- **原因**：`make_fa_from_path.py` 在某個基因（HLA-DRB1、KIR2DL1）的 phasing 片段 `hap1_seg.fa` 是截斷的，
+  pysam 開檔失敗；`main.py` 用 `os.system` 呼叫子步驟，錯誤不會中止，最後 exit 0。
+  `03_collect_results.py` 原本只要有任何 `*result*.txt`（包含第一階段的 `*.type.result.txt`）就算 done，所以沒抓到。
+- **修正**：
+  - `01_run_specimmune.sbatch`：跑完檢查最終結果檔，不存在就 `exit 1`，Slurm 會顯示 FAILED。
+  - `03_collect_results.py`：status 改用與 01 相同的最終結果檔判斷。
+- **待處理**：這 3 個樣本的根本原因（phasing 片段為何截斷）尚未查明。
+
+### 7. 與短讀長（SR）分型比對：`twb_pipeline/04_compare_sr.py`
+
+- 比對 SpecImmune LR 結果與 SR（DRAGEN HLA、GENY KIR）結果，ID 對照表與 SR 結果路徑都由參數傳入：
+  `python3 04_compare_sr.py <id_map.csv> <sr_results_dir> <lr_summary_prefix> <out_dir> [raw]`
+- 規則：每個 sample×gene 用最佳一對一配對算一致數；LR 有多個並列候選時，任一候選相符即算相符；
+  SR HLA 只報一個 allele 時視為同型合子。HLA 依 1–4 field、KIR 依 3/5/7 位數比較。
+  預設不使用 `NO_SUPPORT` 的格子；加 `raw` 則納入。
+- **首次結果**（2026-11-27，可配對的 17 個樣本；細節只留在本機）：
+  - HLA 第一類 A/B/C：2-field 一致率約 94%；DQA1、DQB1、DPA1 為 100%，DPB1 約 94%。
+  - **HLA-DRB1 只有約 76%（2-field）**，不一致多數是 LR 給出很長且跨 allele group 的候選清單，
+    或罕見 allele，SR 則是常見 allele。DRB1 需要另外驗證。
+  - LR 偶爾給出罕見 allele（第二欄編號很大的 allele），而 SR 給的是常見 allele，這類 LR 結果要小心。
+  - KIR 基因有無：用 `NA` 判斷時與 SR 完全一致（17 個基因）；把 `NO_SUPPORT` 當成缺失則 KIR3DP1 只有 71% 一致。
+  - KIR allele（3 位數，蛋白層級）：多數基因 ≥ 93%；KIR3DL2 約 78%、KIR2DL5A 約 75–89%。
+  - 7 位數一致率普遍偏低（30–90%），兩種方法在非編碼區的解析度都有限，不建議使用。
+  - 樣本數少，以上僅供參考。
 
 ### 不需處理的 log 訊息
 
