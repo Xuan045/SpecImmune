@@ -154,6 +154,18 @@
   - 受第 8 項影響的基因：蛋白層級改變約 1%，與上述背景差不多；變化主要在高解析度。
 - 推測來源是 phasing 或多執行緒比對的隨機性，尚未查證。解讀時應以 2-field（HLA）或 3 位數（KIR）為主。
 
+### 10. HLA-DRB1 與 SR 不一致的原因（調查結果，未修改）
+
+- 以 reads 直接驗證 17 個配對樣本中的 8 個 DRB1 不一致（抽出的 HLA reads 比對到候選 allele 完整序列，數 identity ≥ 0.99、長度 ≥ 3 kb 的 reads）：
+  **6 個是 SpecImmune 判錯**（reads 明確支持 SR 的 allele），**2 個是 SR 判錯**（SR 給的 allele 在 reads 中完全不存在，DQ 連鎖也不符）。
+- SpecImmune 出錯的步驟：4 個在第一階段就選錯；2 個第一階段正確，第二階段（組裝 + BLAST）反而改錯。
+- **根本原因：DRB1 的 read bin 被旁系／偽基因 reads 汙染。** 分到 DRB1 的 reads 約 60% 與任何 DRB1 allele 的一致率 < 0.95，
+  真正的 DRB1 reads 只有 15–20%。這些 reads 在 hg38 上落在 DRB9 區（chr6:32.46–32.48 Mb）與 DRB5 位置（其他 DR haplotype 的 DRB2/7/8 等）。
+  SpecImmune 的資料庫（IMGT `hla_gen.fasta`）只有 DRB1/3/4/5 的 genomic 序列，沒有 DRB2/6/7/8/9；read binning 用容許兩端 clip 的
+  局部比對 identity（門檻 0.85），這些 reads 便被歸到最相似的 DRB1，干擾第一階段選 allele 與第二階段的 phasing／組裝。
+- 可能的修法（尚未實作）：在 read binning 加入 DR 區偽基因的 decoy 序列（例如 hg38 主序列與 alt contig 上的 DRB2/6/7/8/9），
+  或對 DRB1 reads 加上「長片段比對一致率」的過濾。細節記在本機 `<ROOT>/notes/`。
+
 ### 不需處理的 log 訊息
 
 - 畫 PDF 時 `visualization.py` 的 `TypeError: unsupported format string passed to NoneType.__format__`：只影響圖，不影響分型。
