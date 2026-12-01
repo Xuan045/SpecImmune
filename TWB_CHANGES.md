@@ -166,6 +166,15 @@
 - 可能的修法（尚未實作）：在 read binning 加入 DR 區偽基因的 decoy 序列（例如 hg38 主序列與 alt contig 上的 DRB2/6/7/8/9），
   或對 DRB1 reads 加上「長片段比對一致率」的過濾。細節記在本機 `<ROOT>/notes/`。
 
+### 11. 報表：`twb_pipeline/05_report.py`
+
+- 產出 Excel（一致率以 SUMIFS 公式從配對明細計算、配對明細修正前後、全部樣本的 LR 分型、支持度標記）與兩張圖：
+  `fig1_LR_support`（每個樣本×基因的 reads 支持度，左：有 SR 的樣本，右：僅 LR）、
+  `fig2_LR_vs_SR_concordance`（配對樣本的一致性，修正前｜修正後）。
+- `python3 05_report.py <id_map.csv> <results_dir> <out_dir> [pre_fix_compare_dir]`，需 conda env `twb_report`（pandas、openpyxl、matplotlib）
+  與 Noto Sans CJK TC 字型（`~/.fonts/`）。輸出含受試者資料，只放本機。
+- 讀 TSV 時要 `keep_default_na=False`：pandas 預設會把 `NA` 字串當缺值，「未偵測到」會被誤判。
+
 ### 不需處理的 log 訊息
 
 - 畫 PDF 時 `visualization.py` 的 `TypeError: unsupported format string passed to NoneType.__format__`：只影響圖，不影響分型。
