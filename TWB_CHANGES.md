@@ -144,6 +144,14 @@
   僅 3 條 DRB1 片段的開頭 200 bp 一致率偏低，皆因片段開頭 30 bp 內有插入（逐位比對的限制），不是錯位。
   與 SR 比對（17 個配對樣本）：KIR2DL1 3 位數一致率 92.9% → 96.4%、KIR2DS4 95.8% → 100%；HLA-DRB1 不變（76.5%）。
   修正前的比對結果保留在 `<ROOT>/results/compare_SR_pre_svfix/`。
+- **長度驗證**（2026-12-02）：組出的 haplotype 長度應等於「不套 DEL 的 consensus 長度 − 該 haplotype 所有 DEL 的長度（各扣一次）」。
+  修正前錯位的 188 條中可比較的 169 條：修正後 169/169 完全等於預期；修正前 144 條剛好少一個 DEL 長度（DEL 被扣兩次）、
+  20 條為其他錯誤（例如最後一段被截斷）。其餘 19 條在重跑時第一階段改挑兩個不同 allele，改走雙範本路線，無法比較。
+- **適用範圍**：只有第一階段把兩個 allele 判成相同時（`long_read_typing.py` 的 `is_hom()`），才走 `refine_haplotype_pipe.sh`
+  的片段圖；兩個 allele 不同時走 `refine_haplotype_2ref_pipe.sh`，沒有片段圖，不受此 bug 影響。
+  修正前的單一範本路線中，DEL 區被低深度遮罩（`--mask`）的 haplotype 幾乎不會錯位（bcftools 會跳過遮罩區內的變異，DEL 沒被套用）：
+  全部被遮掉 2/94 錯位，至少一個沒被遮掉 186/235 錯位。
+- **已知邊界情況**：INS 剛好位於 DEL 起點時，換算後插入序列會落在被刪除的片段中而遺失；屬複雜 SV，應極少見，未處理。
 
 ### 9. SpecImmune 重跑結果不完全相同（未處理）
 
@@ -165,6 +173,13 @@
   局部比對 identity（門檻 0.85），這些 reads 便被歸到最相似的 DRB1，干擾第一階段選 allele 與第二階段的 phasing／組裝。
 - 可能的修法（尚未實作）：在 read binning 加入 DR 區偽基因的 decoy 序列（例如 hg38 主序列與 alt contig 上的 DRB2/6/7/8/9），
   或對 DRB1 reads 加上「長片段比對一致率」的過濾。細節記在本機 `<ROOT>/notes/`。
+
+### 12. 雙範本路線：被遮罩的 DEL 變成一串 N 而不是被刪除（未處理）
+
+- 第一階段挑出兩個不同 allele 時（`refine_haplotype_2ref_pipe.sh`），DEL 只靠 `bcftools consensus` 套用，沒有片段圖。
+  若 DEL 區被低深度遮罩，bcftools 會跳過遮罩區內的變異，該刪除的序列沒有刪，而是留下一串 N。
+- 全量 200 樣本：雙範本路線中 HLA 82 個、KIR 101 個 DEL 落在遮罩區（約 10–15%），以 KIR2DL1（70）、HLA-DRB5（61）最多。
+- 對分型的影響（BLAST 比對時多出一段 N）尚未評估。
 
 ### 11. 報表：`twb_pipeline/05_report.py`
 
